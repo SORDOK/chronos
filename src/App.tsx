@@ -63,7 +63,7 @@ function App() {
 
         <div className="sidebar-foot">
           <span>v0.1.0</span>
-          <span>день 1 / 50</span>
+          <span>вечер 1 / 50</span>
         </div>
       </aside>
 
@@ -76,11 +76,11 @@ function App() {
         </header>
 
         <section className="hero">
-          <p className="eyebrow">50 дней · 10 недель · по 2 часа в день</p>
+          <p className="eyebrow">50 вечеров · 10 циклов · по 2 часа</p>
           <h1>Каркас готов. Дальше — заметки.</h1>
           <p className="lede">
             «Хронос» — локальная база знаний с Markdown, графом связей и полнотекстовым поиском.
-            Первый день посвящён фундаменту: оболочке, тестам, CI и архитектурному решению.
+            Первый вечер посвящён фундаменту: оболочке, тестам, CI и архитектурному решению.
           </p>
 
           <div className="actions">
@@ -111,7 +111,7 @@ function App() {
         <section className="panel">
           <div className="panel-head">
             <h2>Что уже сделано</h2>
-            <span>Д1 · понедельник</span>
+            <span>Д1 · вечер 1/5</span>
           </div>
           <ul className="checklist">
             {done.map((item) => (

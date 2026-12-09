@@ -9,7 +9,7 @@ describe("App", () => {
 
     expect(screen.getByRole("heading", { name: /каркас готов/i })).toBeInTheDocument();
     expect(screen.getByText(/local-first notes/i)).toBeInTheDocument();
-    expect(screen.getByText(/день 1 \/ 50/i)).toBeInTheDocument();
+    expect(screen.getByText(/вечер 1 \/ 50/i)).toBeInTheDocument();
   });
 
   it("falls back to browser mode when Tauri is unavailable", async () => {
