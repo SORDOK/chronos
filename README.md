@@ -66,13 +66,11 @@ chronos/
 ├── docs/
 │   ├── adr/             # архитектурные решения
 │   ├── devlog/          # ежедневные записи
-│   └── plan.md          # план на 50 вечеров
 └── .github/workflows/   # CI
 ```
 
 ## Документация
 
-- [План на 50 вечеров](docs/plan.md)
 - [ADR-001: Tauri 2, Rust и SQLite](docs/adr/0001-tauri-sqlite.md)
 - [Devlog: день 1](docs/devlog/2026-12-09.md)
 
