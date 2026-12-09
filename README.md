@@ -1,0 +1,100 @@
+# Хронос
+
+**Локальная база знаний с Markdown, графом связей и полнотекстовым поиском.**
+
+> Статус: день 1 из 50. Каркас готов, идёт подготовка к SQLite и заметкам.
+
+«Хронос» — десктопное приложение для Windows, которое хранит заметки только на вашем компьютере. Без облака, без подписки и без отправки текста на чужие серверы.
+
+## Стек
+
+- **Tauri 2** — нативная оболочка и доступ к системе.
+- **Rust** — команды, работа с SQLite и файлами.
+- **React 19 + TypeScript** — интерфейс.
+- **SQLite + FTS5** — хранение и полнотекстовый поиск.
+- **CodeMirror 6** — Markdown-редактор.
+- **Vitest + Testing Library** — тесты интерфейса.
+
+## Быстрый старт
+
+### Что нужно
+
+- Windows 10/11 с WebView2.
+- Node.js 22 или новее.
+- Rust stable.
+- Visual Studio Build Tools с компонентом «Desktop development with C++» и Windows SDK.
+
+### Запуск
+
+```bash
+npm install
+npm run tauri dev
+```
+
+Только интерфейс в браузере:
+
+```bash
+npm run dev
+```
+
+## Скрипты
+
+| Команда                 | Что делает                     |
+| ----------------------- | ------------------------------ |
+| `npm run dev`           | Vite-сервер для интерфейса     |
+| `npm run build`         | TypeScript + production-сборка |
+| `npm run tauri dev`     | Запуск десктопного приложения  |
+| `npm run lint`          | ESLint                         |
+| `npm run format`        | Prettier                       |
+| `npm run test`          | Vitest                         |
+| `npm run test:coverage` | Покрытие тестами               |
+| `npm run check`         | lint + test + build            |
+| `npm run rust:fmt`      | Проверка форматирования Rust   |
+| `npm run rust:clippy`   | Clippy с `-D warnings`         |
+| `npm run rust:test`     | Тесты Rust                     |
+
+## Структура
+
+```text
+chronos/
+├── src/                 # React-интерфейс
+│   ├── lib/             # обёртки над Tauri API
+│   └── test/            # настройка Vitest
+├── src-tauri/           # Rust-часть и конфигурация Tauri
+│   ├── src/             # команды и точка входа
+│   └── capabilities/    # разрешения окна
+├── docs/
+│   ├── adr/             # архитектурные решения
+│   ├── devlog/          # ежедневные записи
+│   └── plan.md          # план на 50 дней
+└── .github/workflows/   # CI
+```
+
+## Документация
+
+- [План на 50 дней](docs/plan.md)
+- [ADR-001: Tauri 2, Rust и SQLite](docs/adr/0001-tauri-sqlite.md)
+- [Devlog: день 1](docs/devlog/2026-12-09.md)
+
+## Roadmap
+
+- [x] Каркас Tauri + React + TypeScript
+- [x] Линтеры, тесты, CI
+- [x] ADR-001
+- [ ] Схема SQLite и миграции
+- [ ] CRUD заметок и автосохранение
+- [ ] Markdown-редактор
+- [ ] Теги и поиск
+- [ ] Wiki-ссылки и backlinks
+- [ ] Граф заметок
+- [ ] Ежедневные заметки и шаблоны
+- [ ] Ревизии и diff
+- [ ] Экспорт и импорт Obsidian
+- [ ] Установщик и v1.0
+
+## Принципы
+
+- Local-first: данные принадлежат пользователю.
+- Один вечер — один вертикальный срез.
+- Каждый рабочий день заканчивается тестом, devlog и коммитом.
+- Выходные — без коммитов.
