@@ -41,19 +41,28 @@ npm run dev
 
 ## Скрипты
 
-| Команда                 | Что делает                     |
-| ----------------------- | ------------------------------ |
-| `npm run dev`           | Vite-сервер для интерфейса     |
-| `npm run build`         | TypeScript + production-сборка |
-| `npm run tauri dev`     | Запуск десктопного приложения  |
-| `npm run lint`          | ESLint                         |
-| `npm run format`        | Prettier                       |
-| `npm run test`          | Vitest                         |
-| `npm run test:coverage` | Покрытие тестами               |
-| `npm run check`         | lint + test + build            |
-| `npm run rust:fmt`      | Проверка форматирования Rust   |
-| `npm run rust:clippy`   | Clippy с `-D warnings`         |
-| `npm run rust:test`     | Тесты Rust                     |
+| Команда                 | Что делает                             |
+| ----------------------- | -------------------------------------- |
+| `npm run dev`           | Vite-сервер для интерфейса             |
+| `npm run build`         | TypeScript + production-сборка         |
+| `npm run tauri dev`     | Запуск десктопного приложения          |
+| `npm run lint`          | ESLint                                 |
+| `npm run format`        | Prettier                               |
+| `npm run test`          | Vitest                                 |
+| `npm run test:coverage` | Покрытие тестами                       |
+| `npm run screenshot`    | Обновить `docs/screenshots/latest.png` |
+| `npm run check`         | lint + test + build                    |
+| `npm run rust:fmt`      | Проверка форматирования Rust           |
+| `npm run rust:clippy`   | Clippy с `-D warnings`                 |
+| `npm run rust:test`     | Тесты Rust                             |
+
+## Скриншоты
+
+```bash
+npm run screenshot
+```
+
+Команда запускает приложение, делает снимок окна и перезаписывает `docs/screenshots/latest.png`. Если `chronos.exe` ещё не собран, скрипт соберёт debug-версию сам.
 
 ## Структура
 
@@ -99,5 +108,5 @@ chronos/
 - Local-first: данные принадлежат пользователю.
 - Один вечер — один вертикальный срез.
 - Каждый рабочий вечер заканчивается тестом, devlog, свежим скриншотом и коммитом.
-- Скриншот `docs/screenshots/latest.png` всегда отражает текущее состояние.
+- `npm run screenshot` перезаписывает `docs/screenshots/latest.png`; файл всегда отражает текущее состояние.
 - Выходные — без коммитов.
