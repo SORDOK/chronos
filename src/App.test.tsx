@@ -4,12 +4,13 @@ import { describe, expect, it } from "vitest";
 import App from "./App";
 
 describe("App", () => {
-  it("renders the Chronos shell", () => {
+  it("renders the Chronos shell and database status", async () => {
     render(<App />);
 
     expect(screen.getByRole("heading", { name: /каркас готов/i })).toBeInTheDocument();
     expect(screen.getByText(/local-first notes/i)).toBeInTheDocument();
-    expect(screen.getByText(/вечер 1 \/ 50/i)).toBeInTheDocument();
+    expect(screen.getByText(/вечер 2 \/ 50/i)).toBeInTheDocument();
+    expect(await screen.findByText(/SQLite: только в приложении/i)).toBeInTheDocument();
   });
 
   it("falls back to browser mode when Tauri is unavailable", async () => {
