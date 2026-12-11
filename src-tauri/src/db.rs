@@ -2,8 +2,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
-use rusqlite::Connection;
+use chrono::Utc;
+use rusqlite::{Connection, OptionalExtension, params};
 use thiserror::Error;
+use uuid::Uuid;
 
 refinery::embed_migrations!("migrations");
 
@@ -15,6 +17,19 @@ pub enum DbError {
     Migration(#[from] refinery::Error),
     #[error("io: {0}")]
     Io(#[from] std::io::Error),
+    #[error("note not found: {0}")]
+    NoteNotFound(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct Note {
+    pub id: String,
+    pub title: String,
+    pub content: String,
+    pub created_at: String,
+    pub updated_at: String,
+    pub pinned: bool,
+    pub archived: bool,
 }
 
 pub struct Db {
@@ -54,6 +69,103 @@ impl Db {
         &self.path
     }
 
+    pub fn create_note(&self, title: Option<String>) -> Result<Note, DbError> {
+        let now = Utc::now().to_rfc3339();
+        let note = Note {
+            id: Uuid::new_v4().to_string(),
+            title: title.unwrap_or_else(|| "Без названия".to_string()),
+            content: String::new(),
+            created_at: now.clone(),
+            updated_at: now,
+            pinned: false,
+            archived: false,
+        };
+
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        conn.execute(
+            "INSERT INTO notes (id, title, content, created_at, updated_at, pinned, archived)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                &note.id,
+                &note.title,
+                &note.content,
+                &note.created_at,
+                &note.updated_at,
+                note.pinned as i64,
+                note.archived as i64,
+            ],
+        )?;
+
+        Ok(note)
+    }
+
+    pub fn list_notes(&self) -> Result<Vec<Note>, DbError> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        let mut stmt = conn.prepare(
+            "SELECT id, title, content, created_at, updated_at, pinned, archived
+             FROM notes
+             WHERE archived = 0
+             ORDER BY pinned DESC, updated_at DESC",
+        )?;
+
+        let rows = stmt.query_map([], row_to_note)?;
+        let mut notes = Vec::new();
+        for row in rows {
+            notes.push(row?);
+        }
+        Ok(notes)
+    }
+
+    pub fn get_note(&self, id: &str) -> Result<Note, DbError> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        conn.query_row(
+            "SELECT id, title, content, created_at, updated_at, pinned, archived
+             FROM notes
+             WHERE id = ?1",
+            params![id],
+            row_to_note,
+        )
+        .optional()?
+        .ok_or_else(|| DbError::NoteNotFound(id.to_string()))
+    }
+
+    pub fn update_note(&self, id: &str, title: &str, content: &str) -> Result<Note, DbError> {
+        let now = Utc::now().to_rfc3339();
+        let conn = self.conn.lock().expect("db mutex poisoned");
+
+        let changed = conn.execute(
+            "UPDATE notes
+             SET title = ?1, content = ?2, updated_at = ?3
+             WHERE id = ?4",
+            params![title, content, now, id],
+        )?;
+
+        if changed == 0 {
+            return Err(DbError::NoteNotFound(id.to_string()));
+        }
+
+        conn.query_row(
+            "SELECT id, title, content, created_at, updated_at, pinned, archived
+             FROM notes
+             WHERE id = ?1",
+            params![id],
+            row_to_note,
+        )
+        .optional()?
+        .ok_or_else(|| DbError::NoteNotFound(id.to_string()))
+    }
+
+    pub fn delete_note(&self, id: &str) -> Result<(), DbError> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        let changed = conn.execute("DELETE FROM notes WHERE id = ?1", params![id])?;
+
+        if changed == 0 {
+            return Err(DbError::NoteNotFound(id.to_string()));
+        }
+
+        Ok(())
+    }
+
     pub fn table_names(&self) -> Result<Vec<String>, DbError> {
         let conn = self.conn.lock().expect("db mutex poisoned");
         let mut stmt = conn.prepare(
@@ -72,6 +184,18 @@ impl Db {
         }
         Ok(names)
     }
+}
+
+fn row_to_note(row: &rusqlite::Row<'_>) -> rusqlite::Result<Note> {
+    Ok(Note {
+        id: row.get(0)?,
+        title: row.get(1)?,
+        content: row.get(2)?,
+        created_at: row.get(3)?,
+        updated_at: row.get(4)?,
+        pinned: row.get::<_, i64>(5)? != 0,
+        archived: row.get::<_, i64>(6)? != 0,
+    })
 }
 
 fn configure(conn: &Connection) -> Result<(), DbError> {
@@ -152,5 +276,39 @@ mod tests {
             .expect("note_tags count");
 
         assert_eq!(count, 0);
+    }
+
+    #[test]
+    fn note_crud_roundtrip() {
+        let db = Db::open_in_memory().expect("in-memory db");
+        let note = db.create_note(Some("Первая".into())).expect("create");
+        assert_eq!(note.title, "Первая");
+        assert_eq!(note.content, "");
+        assert!(!note.pinned);
+
+        let list = db.list_notes().expect("list");
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0], note);
+
+        let updated = db.update_note(&note.id, "Вторая", "текст").expect("update");
+        assert_eq!(updated.title, "Вторая");
+        assert_eq!(updated.content, "текст");
+        assert_eq!(updated.created_at, note.created_at);
+
+        let fetched = db.get_note(&note.id).expect("get");
+        assert_eq!(fetched, updated);
+
+        db.delete_note(&note.id).expect("delete");
+        assert!(db.get_note(&note.id).is_err());
+        assert!(db.list_notes().expect("list").is_empty());
+    }
+
+    #[test]
+    fn update_missing_note_returns_error() {
+        let db = Db::open_in_memory().expect("in-memory db");
+        assert!(matches!(
+            db.update_note("missing", "x", "y"),
+            Err(DbError::NoteNotFound(_))
+        ));
     }
 }

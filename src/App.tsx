@@ -1,27 +1,84 @@
-import { useEffect, useState } from "react";
-import { dbStatus, healthCheck, type DbStatus } from "./lib/tauri";
+import { useEffect, useRef, useState } from "react";
+import { createNote, deleteNote, listNotes, updateNote, type Note } from "./lib/notes";
+import { dbStatus, type DbStatus } from "./lib/tauri";
 import "./App.css";
 
-type CoreStatus = "idle" | "checking" | "ok" | "preview";
+type SaveState = "idle" | "saving" | "saved" | "error";
 
-const done = [
-  "Каркас Tauri 2 + React 19 + TypeScript",
-  "ESLint, Prettier, Vitest и Testing Library",
-  "CI для Windows: lint, test, build, clippy",
-  "ADR-001: почему Tauri и SQLite",
-  "Схема SQLite: заметки, теги, ссылки, ревизии, настройки",
-];
+const WELCOME_TITLE = "Добро пожаловать";
+const WELCOME_CONTENT = `Это первая заметка в «Хроносе».
 
-const statusText: Record<CoreStatus, string> = {
-  idle: "Ядро ещё не проверено",
-  checking: "Стучусь в Tauri…",
-  ok: "Tauri отвечает: ok",
-  preview: "Режим браузера: Tauri недоступен",
-};
+Здесь будут Markdown, теги, wiki-ссылки, граф и полнотекстовый поиск.
+Пока можно проверить автосохранение: измените текст и подождите полсекунды.`;
+
+function formatDate(value: string) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return value;
+  }
+
+  return date.toLocaleString("ru-RU", {
+    day: "2-digit",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function preview(value: string) {
+  const text = value.replace(/\s+/g, " ").trim();
+  if (!text) {
+    return "Пустая заметка";
+  }
+  return text.length > 72 ? `${text.slice(0, 72)}…` : text;
+}
 
 function App() {
-  const [status, setStatus] = useState<CoreStatus>("idle");
+  const [notes, setNotes] = useState<Note[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [draft, setDraft] = useState({ title: "", content: "" });
+  const [saveState, setSaveState] = useState<SaveState>("idle");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [db, setDb] = useState<DbStatus | null | undefined>(undefined);
+  const saveTimer = useRef<number | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function load() {
+      try {
+        let loaded = await listNotes();
+
+        if (loaded.length === 0) {
+          const welcome = await createNote(WELCOME_TITLE);
+          const withContent = await updateNote(welcome.id, WELCOME_TITLE, WELCOME_CONTENT);
+          loaded = [withContent];
+        }
+
+        if (!cancelled) {
+          setNotes(loaded);
+          setSelectedId(loaded[0].id);
+          setDraft({ title: loaded[0].title, content: loaded[0].content });
+          setSaveState("saved");
+        }
+      } catch {
+        if (!cancelled) {
+          setError("Не удалось загрузить заметки. Запустите приложение через Tauri.");
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      }
+    }
+
+    load();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -37,20 +94,118 @@ function App() {
     };
   }, []);
 
-  const dbState = db ? "готово" : db === null ? "браузер" : "проверка";
-  const dbRole = db ? `${db.tables.length} таблиц` : "данные и поиск";
-  const stack = [
-    { name: "Tauri 2", role: "нативная оболочка", state: "готово" },
-    { name: "React 19", role: "интерфейс", state: "готово" },
-    { name: "TypeScript", role: "типы и строгость", state: "готово" },
-    { name: "SQLite + FTS5", role: dbRole, state: dbState },
-  ];
+  useEffect(
+    () => () => {
+      if (saveTimer.current !== null) {
+        window.clearTimeout(saveTimer.current);
+      }
+    },
+    [],
+  );
 
-  async function check() {
-    setStatus("checking");
-    const result = await healthCheck();
-    setStatus(result === "ok" ? "ok" : "preview");
+  const selectedNote = notes.find((note) => note.id === selectedId) ?? null;
+
+  function selectNote(note: Note) {
+    setSelectedId(note.id);
+    setDraft({ title: note.title, content: note.content });
+    setSaveState("saved");
   }
+
+  function scheduleSave(id: string, title: string, content: string) {
+    setSaveState("saving");
+
+    if (saveTimer.current !== null) {
+      window.clearTimeout(saveTimer.current);
+    }
+
+    saveTimer.current = window.setTimeout(async () => {
+      try {
+        const updated = await updateNote(id, title, content);
+        setNotes((prev) => prev.map((note) => (note.id === updated.id ? updated : note)));
+        setSaveState("saved");
+      } catch {
+        setSaveState("error");
+      }
+    }, 500);
+  }
+
+  function changeTitle(value: string) {
+    if (!selectedId) {
+      return;
+    }
+
+    const next = { ...draft, title: value };
+    setDraft(next);
+    scheduleSave(selectedId, next.title, next.content);
+  }
+
+  function changeContent(value: string) {
+    if (!selectedId) {
+      return;
+    }
+
+    const next = { ...draft, content: value };
+    setDraft(next);
+    scheduleSave(selectedId, next.title, next.content);
+  }
+
+  async function createNew() {
+    try {
+      const note = await createNote();
+      setNotes((prev) => [note, ...prev]);
+      setSelectedId(note.id);
+      setDraft({ title: note.title, content: note.content });
+      setSaveState("saved");
+      setError(null);
+    } catch {
+      setSaveState("error");
+    }
+  }
+
+  async function removeSelected() {
+    if (!selectedId) {
+      return;
+    }
+
+    if (!window.confirm("Удалить заметку?")) {
+      return;
+    }
+
+    if (saveTimer.current !== null) {
+      window.clearTimeout(saveTimer.current);
+      saveTimer.current = null;
+    }
+
+    try {
+      await deleteNote(selectedId);
+      const next = notes.filter((note) => note.id !== selectedId);
+      const nextSelected = next[0] ?? null;
+
+      setNotes(next);
+      setSelectedId(nextSelected?.id ?? null);
+      setDraft(
+        nextSelected
+          ? { title: nextSelected.title, content: nextSelected.content }
+          : { title: "", content: "" },
+      );
+      setSaveState("saved");
+    } catch {
+      setSaveState("error");
+    }
+  }
+
+  const saveLabel: Record<SaveState, string> = {
+    idle: "Автосохранение",
+    saving: "Сохранение…",
+    saved: "Сохранено",
+    error: "Ошибка сохранения",
+  };
+
+  const dbLabel = db
+    ? `SQLite: ${db.tables.length} таблиц`
+    : db === null
+      ? "SQLite: только в приложении"
+      : "SQLite: проверка…";
 
   return (
     <div className="app">
@@ -63,7 +218,28 @@ function App() {
           </div>
         </div>
 
-        <nav className="nav" aria-label="Основная навигация">
+        <button className="new-note" type="button" onClick={createNew}>
+          + Новая заметка
+        </button>
+
+        <div className="note-list" aria-label="Список заметок">
+          {loading && <p className="list-hint">Загрузка…</p>}
+          {!loading && notes.length === 0 && <p className="list-hint">Пока нет заметок</p>}
+          {notes.map((note) => (
+            <button
+              key={note.id}
+              className={`note-item ${note.id === selectedId ? "active" : ""}`}
+              type="button"
+              onClick={() => selectNote(note)}
+            >
+              <strong>{note.title.trim() || "Без названия"}</strong>
+              <span>{preview(note.content)}</span>
+              <time>{formatDate(note.updated_at)}</time>
+            </button>
+          ))}
+        </div>
+
+        <nav className="nav" aria-label="Разделы">
           <button className="nav-item active" type="button">
             Заметки
           </button>
@@ -80,7 +256,7 @@ function App() {
 
         <div className="sidebar-foot">
           <span>v0.1.0</span>
-          <span>вечер 2 / 50</span>
+          <span>вечер 3 / 50</span>
         </div>
       </aside>
 
@@ -89,78 +265,51 @@ function App() {
           <span className="crumb">
             Рабочее пространство <span>/</span> <strong>Заметки</strong>
           </span>
-          <span className="badge">схема</span>
+          <span className={`save-pill save-${saveState}`}>{saveLabel[saveState]}</span>
         </header>
 
-        <section className="hero">
-          <p className="eyebrow">50 вечеров · 10 циклов · по 2 часа</p>
-          <h1>Каркас готов. База заложена.</h1>
-          <p className="lede">
-            «Хронос» — локальная база знаний с Markdown, графом связей и полнотекстовым поиском.
-            Второй вечер — схема SQLite и миграции: заметки, теги, ссылки, ревизии и настройки.
-          </p>
+        {error && <div className="error-banner">{error}</div>}
 
-          <div className="actions">
-            <button
-              className="primary"
-              type="button"
-              onClick={check}
-              disabled={status === "checking"}
-            >
-              {status === "checking" ? "Проверяю…" : "Проверить ядро"}
-            </button>
-            <span className={`status status-${status}`}>{statusText[status]}</span>
-            <span
-              className={`status ${
-                db ? "status-ok" : db === null ? "status-preview" : "status-checking"
-              }`}
-            >
-              {db
-                ? `SQLite: ${db.tables.length} таблиц`
-                : db === null
-                  ? "SQLite: только в приложении"
-                  : "SQLite: проверка…"}
-            </span>
-          </div>
-        </section>
+        {selectedNote ? (
+          <section className="editor">
+            <div className="editor-head">
+              <input
+                className="title-input"
+                value={draft.title}
+                onChange={(event) => changeTitle(event.currentTarget.value)}
+                placeholder="Заголовок"
+                aria-label="Заголовок заметки"
+              />
+              <button className="danger" type="button" onClick={removeSelected}>
+                Удалить
+              </button>
+            </div>
 
-        <section className="cards" aria-label="Стек">
-          {stack.map((item) => (
-            <article className="card" key={item.name}>
-              <div className="card-top">
-                <h2>{item.name}</h2>
-                <span className={item.state === "готово" ? "pill done" : "pill"}>{item.state}</span>
-              </div>
-              <p>{item.role}</p>
-            </article>
-          ))}
-        </section>
+            <textarea
+              className="content-input"
+              value={draft.content}
+              onChange={(event) => changeContent(event.currentTarget.value)}
+              placeholder="Начните писать…"
+              aria-label="Текст заметки"
+            />
 
-        <section className="panel">
-          <div className="panel-head">
-            <h2>Что уже сделано</h2>
-            <span>Д2 · вечер 2/5</span>
-          </div>
-          <ul className="checklist">
-            {done.map((item) => (
-              <li key={item}>
-                <span className="check" aria-hidden="true">
-                  ✓
-                </span>
-                {item}
-              </li>
-            ))}
-          </ul>
-        </section>
-
-        <section className="next">
-          <h2>Следующие шаги</h2>
-          <ol>
-            <li>CRUD заметок и автосохранение</li>
-            <li>CodeMirror 6 и Markdown-превью</li>
-            <li>Теги и полнотекстовый поиск</li>
-          </ol>
-        </section>
+            <footer className="editor-foot">
+              <span>Обновлено: {formatDate(selectedNote.updated_at)}</span>
+              <span>{dbLabel}</span>
+            </footer>
+          </section>
+        ) : (
+          <section className="empty-state">
+            <p className="eyebrow">50 вечеров · 10 циклов · по 2 часа</p>
+            <h1>{loading ? "Загружаем заметки…" : "Заметок пока нет"}</h1>
+            <p>Создайте первую заметку — дальше «Хронос» будет сохранять её автоматически.</p>
+            {!loading && (
+              <button className="primary" type="button" onClick={createNew}>
+                Создать заметку
+              </button>
+            )}
+          </section>
+        )}
       </main>
     </div>
   );

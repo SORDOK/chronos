@@ -1,24 +1,58 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createNote, listNotes } from "./lib/notes";
 import App from "./App";
 
-describe("App", () => {
-  it("renders the Chronos shell and database status", async () => {
-    render(<App />);
+vi.mock("./lib/notes", () => ({
+  listNotes: vi.fn(),
+  createNote: vi.fn(),
+  getNote: vi.fn(),
+  updateNote: vi.fn(),
+  deleteNote: vi.fn(),
+}));
 
-    expect(screen.getByRole("heading", { name: /каркас готов/i })).toBeInTheDocument();
-    expect(screen.getByText(/local-first notes/i)).toBeInTheDocument();
-    expect(screen.getByText(/вечер 2 \/ 50/i)).toBeInTheDocument();
-    expect(await screen.findByText(/SQLite: только в приложении/i)).toBeInTheDocument();
+const firstNote = {
+  id: "n1",
+  title: "Первая заметка",
+  content: "Текст заметки",
+  created_at: "2026-12-11T10:00:00Z",
+  updated_at: "2026-12-11T10:00:00Z",
+  pinned: false,
+  archived: false,
+};
+
+describe("App", () => {
+  beforeEach(() => {
+    vi.mocked(listNotes).mockReset();
+    vi.mocked(createNote).mockReset();
   });
 
-  it("falls back to browser mode when Tauri is unavailable", async () => {
-    const user = userEvent.setup();
+  it("shows the loaded note in the editor", async () => {
+    vi.mocked(listNotes).mockResolvedValue([firstNote]);
+
     render(<App />);
 
-    await user.click(screen.getByRole("button", { name: /проверить ядро/i }));
+    expect(await screen.findByDisplayValue("Первая заметка")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("Текст заметки")).toBeInTheDocument();
+    expect(screen.getByText("вечер 3 / 50")).toBeInTheDocument();
+  });
 
-    expect(await screen.findByText(/режим браузера/i)).toBeInTheDocument();
+  it("creates a new note", async () => {
+    vi.mocked(listNotes).mockResolvedValue([firstNote]);
+    vi.mocked(createNote).mockResolvedValue({
+      ...firstNote,
+      id: "n2",
+      title: "Без названия",
+      content: "",
+    });
+    const user = userEvent.setup();
+
+    render(<App />);
+    await screen.findByDisplayValue("Первая заметка");
+    await user.click(screen.getByRole("button", { name: /новая заметка/i }));
+
+    expect(createNote).toHaveBeenCalled();
+    expect(await screen.findByDisplayValue("Без названия")).toBeInTheDocument();
   });
 });
