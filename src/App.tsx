@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { MarkdownEditor } from "./components/MarkdownEditor";
+import { renderMarkdown } from "./lib/markdown";
 import { createNote, deleteNote, listNotes, updateNote, type Note } from "./lib/notes";
 import { dbStatus, type DbStatus } from "./lib/tauri";
 import "./App.css";
@@ -6,10 +8,19 @@ import "./App.css";
 type SaveState = "idle" | "saving" | "saved" | "error";
 
 const WELCOME_TITLE = "Добро пожаловать";
-const WELCOME_CONTENT = `Это первая заметка в «Хроносе».
-
-Здесь будут Markdown, теги, wiki-ссылки, граф и полнотекстовый поиск.
-Пока можно проверить автосохранение: измените текст и подождите полсекунды.`;
+const WELCOME_CONTENT = [
+  "# Добро пожаловать в «Хронос»",
+  "",
+  "Это первая заметка в локальной базе знаний.",
+  "",
+  "## Что уже работает",
+  "- заметки создаются и удаляются;",
+  "- текст сохраняется автоматически через 500 мс;",
+  "- **Markdown** редактируется слева и рендерится справа.",
+  "",
+  "## Дальше",
+  "Теги, wiki-ссылки, граф и полнотекстовый поиск.",
+].join("\n");
 
 function formatDate(value: string) {
   const date = new Date(value);
@@ -104,11 +115,22 @@ function App() {
   );
 
   const selectedNote = notes.find((note) => note.id === selectedId) ?? null;
+  const previewHtml = useMemo(() => renderMarkdown(draft.content), [draft.content]);
 
   function selectNote(note: Note) {
     setSelectedId(note.id);
     setDraft({ title: note.title, content: note.content });
     setSaveState("saved");
+  }
+
+  async function persist(id: string, title: string, content: string) {
+    try {
+      const updated = await updateNote(id, title, content);
+      setNotes((prev) => prev.map((note) => (note.id === updated.id ? updated : note)));
+      setSaveState("saved");
+    } catch {
+      setSaveState("error");
+    }
   }
 
   function scheduleSave(id: string, title: string, content: string) {
@@ -118,15 +140,23 @@ function App() {
       window.clearTimeout(saveTimer.current);
     }
 
-    saveTimer.current = window.setTimeout(async () => {
-      try {
-        const updated = await updateNote(id, title, content);
-        setNotes((prev) => prev.map((note) => (note.id === updated.id ? updated : note)));
-        setSaveState("saved");
-      } catch {
-        setSaveState("error");
-      }
+    saveTimer.current = window.setTimeout(() => {
+      void persist(id, title, content);
     }, 500);
+  }
+
+  function saveNow() {
+    if (!selectedId) {
+      return;
+    }
+
+    if (saveTimer.current !== null) {
+      window.clearTimeout(saveTimer.current);
+      saveTimer.current = null;
+    }
+
+    setSaveState("saving");
+    void persist(selectedId, draft.title, draft.content);
   }
 
   function changeTitle(value: string) {
@@ -194,6 +224,24 @@ function App() {
     }
   }
 
+  const createNewRef = useRef(createNew);
+
+  useEffect(() => {
+    createNewRef.current = createNew;
+  });
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "n") {
+        event.preventDefault();
+        createNewRef.current();
+      }
+    }
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
   const saveLabel: Record<SaveState, string> = {
     idle: "Автосохранение",
     saving: "Сохранение…",
@@ -256,7 +304,7 @@ function App() {
 
         <div className="sidebar-foot">
           <span>v0.1.0</span>
-          <span>вечер 3 / 50</span>
+          <span>вечер 4 / 50</span>
         </div>
       </aside>
 
@@ -285,13 +333,22 @@ function App() {
               </button>
             </div>
 
-            <textarea
-              className="content-input"
-              value={draft.content}
-              onChange={(event) => changeContent(event.currentTarget.value)}
-              placeholder="Начните писать…"
-              aria-label="Текст заметки"
-            />
+            <div className="editor-body">
+              <div className="editor-pane">
+                <MarkdownEditor value={draft.content} onChange={changeContent} onSave={saveNow} />
+              </div>
+              <div className="preview-pane">
+                {draft.content.trim() ? (
+                  <article
+                    className="preview"
+                    // HTML уже очищен DOMPurify внутри renderMarkdown.
+                    dangerouslySetInnerHTML={{ __html: previewHtml }}
+                  />
+                ) : (
+                  <p className="preview-empty">Превью появится, когда вы начнёте писать.</p>
+                )}
+              </div>
+            </div>
 
             <footer className="editor-foot">
               <span>Обновлено: {formatDate(selectedNote.updated_at)}</span>

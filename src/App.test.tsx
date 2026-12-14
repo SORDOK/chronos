@@ -12,6 +12,10 @@ vi.mock("./lib/notes", () => ({
   deleteNote: vi.fn(),
 }));
 
+vi.mock("./components/MarkdownEditor", () => ({
+  MarkdownEditor: () => null,
+}));
+
 const firstNote = {
   id: "n1",
   title: "Первая заметка",
@@ -34,8 +38,8 @@ describe("App", () => {
     render(<App />);
 
     expect(await screen.findByDisplayValue("Первая заметка")).toBeInTheDocument();
-    expect(screen.getByDisplayValue("Текст заметки")).toBeInTheDocument();
-    expect(screen.getByText("вечер 3 / 50")).toBeInTheDocument();
+    expect(screen.getByText("Текст заметки", { selector: ".preview p" })).toBeInTheDocument();
+    expect(screen.getByText("вечер 4 / 50")).toBeInTheDocument();
   });
 
   it("creates a new note", async () => {

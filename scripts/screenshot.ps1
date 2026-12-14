@@ -78,7 +78,7 @@ try {
 
     [ChronosScreenshot.Win32]::ShowWindow($hwnd, 9) | Out-Null
     [ChronosScreenshot.Win32]::SetForegroundWindow($hwnd) | Out-Null
-    Start-Sleep -Milliseconds 1500
+    Start-Sleep -Milliseconds 3500
 
     $rect = [ChronosScreenshot.Win32+RECT]::new()
     [ChronosScreenshot.Win32]::GetWindowRect($hwnd, [ref]$rect) | Out-Null

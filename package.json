@@ -24,7 +24,13 @@
     "rust:test": "cargo test --manifest-path src-tauri/Cargo.toml"
   },
   "dependencies": {
+    "@codemirror/lang-markdown": "^6.5.3",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.3",
     "@tauri-apps/api": "^2",
+    "codemirror": "^6.0.2",
+    "dompurify": "^3.5.1",
+    "marked": "^18.4.1",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"
   },
