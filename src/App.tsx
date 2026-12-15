@@ -49,6 +49,7 @@ function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState({ title: "", content: "" });
   const [saveState, setSaveState] = useState<SaveState>("idle");
+  const [filter, setFilter] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [db, setDb] = useState<DbStatus | null | undefined>(undefined);
@@ -117,6 +118,17 @@ function App() {
   const selectedNote = notes.find((note) => note.id === selectedId) ?? null;
   const previewHtml = useMemo(() => renderMarkdown(draft.content), [draft.content]);
 
+  const normalizedFilter = filter.trim().toLowerCase();
+  const visibleNotes = normalizedFilter
+    ? notes.filter((note) =>
+        `${note.title}\n${note.content}`.toLowerCase().includes(normalizedFilter),
+      )
+    : notes;
+
+  const trimmedContent = draft.content.trim();
+  const wordCount = trimmedContent ? trimmedContent.split(/\s+/).length : 0;
+  const charCount = draft.content.length;
+
   function selectNote(note: Note) {
     setSelectedId(note.id);
     setDraft({ title: note.title, content: note.content });
@@ -183,6 +195,7 @@ function App() {
     try {
       const note = await createNote();
       setNotes((prev) => [note, ...prev]);
+      setFilter("");
       setSelectedId(note.id);
       setDraft({ title: note.title, content: note.content });
       setSaveState("saved");
@@ -270,10 +283,21 @@ function App() {
           + Новая заметка
         </button>
 
+        <input
+          className="filter-input"
+          value={filter}
+          onChange={(event) => setFilter(event.currentTarget.value)}
+          placeholder="Фильтр по заметкам"
+          aria-label="Фильтр по заметкам"
+        />
+
         <div className="note-list" aria-label="Список заметок">
           {loading && <p className="list-hint">Загрузка…</p>}
           {!loading && notes.length === 0 && <p className="list-hint">Пока нет заметок</p>}
-          {notes.map((note) => (
+          {!loading && notes.length > 0 && visibleNotes.length === 0 && (
+            <p className="list-hint">Ничего не найдено</p>
+          )}
+          {visibleNotes.map((note) => (
             <button
               key={note.id}
               className={`note-item ${note.id === selectedId ? "active" : ""}`}
@@ -303,8 +327,8 @@ function App() {
         </nav>
 
         <div className="sidebar-foot">
-          <span>v0.1.0</span>
-          <span>вечер 4 / 50</span>
+          <span>v0.2.0</span>
+          <span>вечер 5 / 50</span>
         </div>
       </aside>
 
@@ -352,6 +376,9 @@ function App() {
 
             <footer className="editor-foot">
               <span>Обновлено: {formatDate(selectedNote.updated_at)}</span>
+              <span>
+                {wordCount} слов · {charCount} символов
+              </span>
               <span>{dbLabel}</span>
             </footer>
           </section>

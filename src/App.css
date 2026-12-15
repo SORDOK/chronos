@@ -121,6 +121,26 @@ textarea {
   box-shadow: 0 12px 30px rgba(76, 29, 149, 0.32);
 }
 
+.filter-input {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  outline: none;
+  background: rgba(2, 6, 23, 0.35);
+  color: #e2e8f0;
+  font-size: 12px;
+}
+
+.filter-input::placeholder {
+  color: #64748b;
+}
+
+.filter-input:focus {
+  border-color: rgba(167, 139, 250, 0.45);
+  box-shadow: 0 0 0 3px rgba(167, 139, 250, 0.08);
+}
+
 .note-list {
   display: flex;
   flex-direction: column;
@@ -507,8 +527,9 @@ textarea {
 
 .editor-foot {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 16px;
+  gap: 8px 16px;
   padding-top: 10px;
   border-top: 1px solid var(--border);
   color: #64748b;

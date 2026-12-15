@@ -311,4 +311,28 @@ mod tests {
             Err(DbError::NoteNotFound(_))
         ));
     }
+
+    #[test]
+    fn database_persists_across_reopen() {
+        let dir = std::env::temp_dir().join(format!("chronos-test-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let path = dir.join("chronos.db");
+
+        {
+            let db = Db::open(&path).expect("open db");
+            let note = db.create_note(Some("Persisted".into())).expect("create");
+            db.update_note(&note.id, "Persisted", "saved content")
+                .expect("update");
+        }
+
+        {
+            let db = Db::open(&path).expect("reopen db");
+            let notes = db.list_notes().expect("list");
+            assert_eq!(notes.len(), 1);
+            assert_eq!(notes[0].title, "Persisted");
+            assert_eq!(notes[0].content, "saved content");
+        }
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
 }

@@ -1,6 +1,6 @@
 [package]
 name = "chronos"
-version = "0.1.0"
+version = "0.2.0"
 description = "Local-first knowledge base with Markdown, links and full-text search"
 authors = ["Evgeny"]
 edition = "2024"
