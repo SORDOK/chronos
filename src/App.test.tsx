@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createNote, deleteNote, listNotes, updateNote } from "./lib/notes";
+import { listAllNoteTags, listTags } from "./lib/tags";
 import App from "./App";
 
 vi.mock("./lib/notes", () => ({
@@ -14,6 +15,17 @@ vi.mock("./lib/notes", () => ({
 
 vi.mock("./components/MarkdownEditor", () => ({
   MarkdownEditor: () => null,
+}));
+
+vi.mock("./lib/tags", () => ({
+  listTags: vi.fn(),
+  createTag: vi.fn(),
+  renameTag: vi.fn(),
+  deleteTag: vi.fn(),
+  listNoteTags: vi.fn(),
+  listAllNoteTags: vi.fn(),
+  addTagToNote: vi.fn(),
+  removeTagFromNote: vi.fn(),
 }));
 
 const firstNote = {
@@ -32,6 +44,10 @@ describe("App", () => {
     vi.mocked(createNote).mockReset();
     vi.mocked(updateNote).mockReset();
     vi.mocked(deleteNote).mockReset();
+    vi.mocked(listTags).mockReset();
+    vi.mocked(listAllNoteTags).mockReset();
+    vi.mocked(listTags).mockResolvedValue([]);
+    vi.mocked(listAllNoteTags).mockResolvedValue([]);
   });
 
   it("shows the loaded note in the editor", async () => {
@@ -41,7 +57,19 @@ describe("App", () => {
 
     expect(await screen.findByDisplayValue("Первая заметка")).toBeInTheDocument();
     expect(screen.getByText("Текст заметки", { selector: ".preview p" })).toBeInTheDocument();
-    expect(screen.getByText("вечер 5 / 50")).toBeInTheDocument();
+    expect(screen.getByText("вечер 6 / 50")).toBeInTheDocument();
+  });
+
+  it("shows tags for the loaded note", async () => {
+    vi.mocked(listNotes).mockResolvedValue([firstNote]);
+    vi.mocked(listTags).mockResolvedValue([{ id: "t1", name: "rust", color: null, note_count: 1 }]);
+    vi.mocked(listAllNoteTags).mockResolvedValue([
+      { note_id: "n1", tag_id: "t1", name: "rust", color: null },
+    ]);
+
+    render(<App />);
+
+    expect(await screen.findAllByText("rust")).not.toHaveLength(0);
   });
 
   it("creates a new note", async () => {

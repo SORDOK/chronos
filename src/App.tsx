@@ -2,6 +2,17 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { MarkdownEditor } from "./components/MarkdownEditor";
 import { renderMarkdown } from "./lib/markdown";
 import { createNote, deleteNote, listNotes, updateNote, type Note } from "./lib/notes";
+import {
+  addTagToNote,
+  createTag,
+  deleteTag,
+  listAllNoteTags,
+  listTags,
+  removeTagFromNote,
+  renameTag,
+  type NoteTag,
+  type Tag,
+} from "./lib/tags";
 import { dbStatus, type DbStatus } from "./lib/tauri";
 import "./App.css";
 
@@ -44,6 +55,36 @@ function preview(value: string) {
   return text.length > 72 ? `${text.slice(0, 72)}…` : text;
 }
 
+function groupNoteTags(links: NoteTag[]): Record<string, Tag[]> {
+  const map: Record<string, Tag[]> = {};
+
+  for (const link of links) {
+    const list = (map[link.note_id] ??= []);
+    list.push({
+      id: link.tag_id,
+      name: link.name,
+      color: link.color,
+      note_count: 0,
+    });
+  }
+
+  return map;
+}
+
+async function seedWelcomeTags(noteId: string) {
+  try {
+    const existing = await listTags();
+
+    for (const name of ["заметки", "markdown"]) {
+      const tag =
+        existing.find((item) => item.name.toLowerCase() === name) ?? (await createTag(name));
+      await addTagToNote(noteId, tag.id);
+    }
+  } catch {
+    // Теги не критичны для приветственной заметки.
+  }
+}
+
 function App() {
   const [notes, setNotes] = useState<Note[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -53,6 +94,10 @@ function App() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [db, setDb] = useState<DbStatus | null | undefined>(undefined);
+  const [allTags, setAllTags] = useState<Tag[]>([]);
+  const [noteTagMap, setNoteTagMap] = useState<Record<string, Tag[]>>({});
+  const [tagInput, setTagInput] = useState("");
+  const [tagError, setTagError] = useState<string | null>(null);
   const saveTimer = useRef<number | null>(null);
 
   useEffect(() => {
@@ -65,6 +110,7 @@ function App() {
         if (loaded.length === 0) {
           const welcome = await createNote(WELCOME_TITLE);
           const withContent = await updateNote(welcome.id, WELCOME_TITLE, WELCOME_CONTENT);
+          await seedWelcomeTags(withContent.id);
           loaded = [withContent];
         }
 
@@ -73,6 +119,16 @@ function App() {
           setSelectedId(loaded[0].id);
           setDraft({ title: loaded[0].title, content: loaded[0].content });
           setSaveState("saved");
+        }
+
+        try {
+          const [tags, links] = await Promise.all([listTags(), listAllNoteTags()]);
+          if (!cancelled) {
+            setAllTags(tags);
+            setNoteTagMap(groupNoteTags(links));
+          }
+        } catch {
+          // В браузерном превью теги недоступны.
         }
       } catch {
         if (!cancelled) {
@@ -116,6 +172,7 @@ function App() {
   );
 
   const selectedNote = notes.find((note) => note.id === selectedId) ?? null;
+  const selectedTags = selectedId ? (noteTagMap[selectedId] ?? []) : [];
   const previewHtml = useMemo(() => renderMarkdown(draft.content), [draft.content]);
 
   const normalizedFilter = filter.trim().toLowerCase();
@@ -237,6 +294,77 @@ function App() {
     }
   }
 
+  async function refreshTags() {
+    try {
+      const [tags, links] = await Promise.all([listTags(), listAllNoteTags()]);
+      setAllTags(tags);
+      setNoteTagMap(groupNoteTags(links));
+    } catch {
+      // В браузерном превью теги недоступны.
+    }
+  }
+
+  async function addTagFromInput() {
+    const name = tagInput.trim();
+    if (!name || !selectedId) {
+      return;
+    }
+
+    setTagError(null);
+    try {
+      const existing = allTags.find((tag) => tag.name.toLowerCase() === name.toLowerCase());
+      const tag = existing ?? (await createTag(name));
+      await addTagToNote(selectedId, tag.id);
+      setTagInput("");
+      await refreshTags();
+    } catch (error) {
+      setTagError(typeof error === "string" ? error : "Не удалось добавить тег");
+    }
+  }
+
+  async function removeTag(tagId: string) {
+    if (!selectedId) {
+      return;
+    }
+
+    setTagError(null);
+    try {
+      await removeTagFromNote(selectedId, tagId);
+      await refreshTags();
+    } catch {
+      setTagError("Не удалось снять тег");
+    }
+  }
+
+  async function renameTagGlobally(tag: Tag) {
+    const nextName = window.prompt("Новое имя тега", tag.name)?.trim();
+    if (!nextName || nextName === tag.name) {
+      return;
+    }
+
+    setTagError(null);
+    try {
+      await renameTag(tag.id, nextName);
+      await refreshTags();
+    } catch (error) {
+      setTagError(typeof error === "string" ? error : "Не удалось переименовать тег");
+    }
+  }
+
+  async function deleteTagGlobally(tag: Tag) {
+    if (!window.confirm(`Удалить тег «${tag.name}» у всех заметок?`)) {
+      return;
+    }
+
+    setTagError(null);
+    try {
+      await deleteTag(tag.id);
+      await refreshTags();
+    } catch {
+      setTagError("Не удалось удалить тег");
+    }
+  }
+
   const createNewRef = useRef(createNew);
 
   useEffect(() => {
@@ -305,11 +433,55 @@ function App() {
               onClick={() => selectNote(note)}
             >
               <strong>{note.title.trim() || "Без названия"}</strong>
-              <span>{preview(note.content)}</span>
+              <span className="note-preview">{preview(note.content)}</span>
+              {(noteTagMap[note.id] ?? []).length > 0 && (
+                <span className="note-tags">
+                  {(noteTagMap[note.id] ?? []).slice(0, 3).map((tag) => (
+                    <span className="tag-chip tag-chip-mini" key={tag.id}>
+                      {tag.name}
+                    </span>
+                  ))}
+                  {(noteTagMap[note.id] ?? []).length > 3 && (
+                    <span className="tag-more">+{(noteTagMap[note.id] ?? []).length - 3}</span>
+                  )}
+                </span>
+              )}
               <time>{formatDate(note.updated_at)}</time>
             </button>
           ))}
         </div>
+
+        <section className="tag-panel" aria-label="Все теги">
+          <div className="tag-panel-head">
+            <span>Теги</span>
+            <span>{allTags.length}</span>
+          </div>
+          <div className="tag-panel-list">
+            {allTags.length === 0 && <span className="list-hint">Пока нет тегов</span>}
+            {allTags.map((tag) => (
+              <span className="tag-chip tag-chip-small" key={tag.id}>
+                {tag.name}
+                <em>{tag.note_count}</em>
+                <button
+                  type="button"
+                  onClick={() => void renameTagGlobally(tag)}
+                  aria-label={`Переименовать тег ${tag.name}`}
+                  title="Переименовать"
+                >
+                  ✎
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void deleteTagGlobally(tag)}
+                  aria-label={`Удалить тег ${tag.name}`}
+                  title="Удалить"
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+          </div>
+        </section>
 
         <nav className="nav" aria-label="Разделы">
           <button className="nav-item active" type="button">
@@ -328,7 +500,7 @@ function App() {
 
         <div className="sidebar-foot">
           <span>v0.2.0</span>
-          <span>вечер 5 / 50</span>
+          <span>вечер 6 / 50</span>
         </div>
       </aside>
 
@@ -355,6 +527,48 @@ function App() {
               <button className="danger" type="button" onClick={removeSelected}>
                 Удалить
               </button>
+            </div>
+
+            <div className="tag-bar">
+              <div className="tag-chips">
+                {selectedTags.length === 0 && <span className="tag-empty">Без тегов</span>}
+                {selectedTags.map((tag) => (
+                  <span className="tag-chip" key={tag.id}>
+                    {tag.name}
+                    <button
+                      type="button"
+                      onClick={() => void removeTag(tag.id)}
+                      aria-label={`Снять тег ${tag.name}`}
+                      title="Снять тег"
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+              </div>
+              <div className="tag-add">
+                <input
+                  value={tagInput}
+                  onChange={(event) => setTagInput(event.currentTarget.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      void addTagFromInput();
+                    }
+                  }}
+                  placeholder="Добавить тег…"
+                  aria-label="Добавить тег"
+                />
+                <button
+                  type="button"
+                  onClick={() => void addTagFromInput()}
+                  aria-label="Применить тег"
+                  title="Применить тег"
+                >
+                  +
+                </button>
+              </div>
+              {tagError && <span className="tag-error">{tagError}</span>}
             </div>
 
             <div className="editor-body">
