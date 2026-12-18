@@ -25,6 +25,8 @@ pub enum DbError {
     TagAlreadyExists(String),
     #[error("tag name is empty")]
     InvalidTagName,
+    #[error("tag color must be #RRGGBB or empty")]
+    InvalidTagColor,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
@@ -206,11 +208,12 @@ impl Db {
         Ok(tags)
     }
 
-    pub fn create_tag(&self, name: &str) -> Result<Tag, DbError> {
+    pub fn create_tag(&self, name: &str, color: Option<&str>) -> Result<Tag, DbError> {
         let name = name.trim();
         if name.is_empty() {
             return Err(DbError::InvalidTagName);
         }
+        let color = normalize_color(color)?;
 
         let conn = self.conn.lock().expect("db mutex poisoned");
         let existing: Option<String> = conn
@@ -228,7 +231,7 @@ impl Db {
         let tag = Tag {
             id: Uuid::new_v4().to_string(),
             name: name.to_string(),
-            color: None,
+            color,
             note_count: 0,
         };
 
@@ -260,6 +263,21 @@ impl Db {
         }
 
         let changed = conn.execute("UPDATE tags SET name = ?1 WHERE id = ?2", params![name, id])?;
+
+        if changed == 0 {
+            return Err(DbError::TagNotFound(id.to_string()));
+        }
+
+        get_tag_with_count(&conn, id)
+    }
+
+    pub fn set_tag_color(&self, id: &str, color: Option<&str>) -> Result<Tag, DbError> {
+        let color = normalize_color(color)?;
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        let changed = conn.execute(
+            "UPDATE tags SET color = ?1 WHERE id = ?2",
+            params![color, id],
+        )?;
 
         if changed == 0 {
             return Err(DbError::TagNotFound(id.to_string()));
@@ -416,6 +434,23 @@ fn get_tag_with_count(conn: &Connection, id: &str) -> Result<Tag, DbError> {
     .ok_or_else(|| DbError::TagNotFound(id.to_string()))
 }
 
+fn normalize_color(color: Option<&str>) -> Result<Option<String>, DbError> {
+    let Some(value) = color else {
+        return Ok(None);
+    };
+    let value = value.trim();
+    if value.is_empty() {
+        return Ok(None);
+    }
+    if value.len() != 7
+        || !value.starts_with('#')
+        || !value.as_bytes()[1..].iter().all(|b| b.is_ascii_hexdigit())
+    {
+        return Err(DbError::InvalidTagColor);
+    }
+    Ok(Some(value.to_string()))
+}
+
 fn configure(conn: &Connection) -> Result<(), DbError> {
     conn.pragma_update(None, "foreign_keys", "ON")?;
     conn.busy_timeout(Duration::from_secs(5))?;
@@ -558,7 +593,7 @@ mod tests {
     fn tag_crud_and_note_assignment() {
         let db = Db::open_in_memory().expect("in-memory db");
         let note = db.create_note(Some("Note".into())).expect("note");
-        let tag = db.create_tag("Rust").expect("tag");
+        let tag = db.create_tag("Rust", None).expect("tag");
         assert_eq!(tag.name, "Rust");
         assert_eq!(tag.note_count, 0);
 
@@ -594,15 +629,18 @@ mod tests {
     #[test]
     fn tag_names_are_validated_and_unique() {
         let db = Db::open_in_memory().expect("in-memory db");
-        assert!(matches!(db.create_tag("   "), Err(DbError::InvalidTagName)));
-
-        let first = db.create_tag("Rust").expect("first");
         assert!(matches!(
-            db.create_tag(" rust "),
+            db.create_tag("   ", None),
+            Err(DbError::InvalidTagName)
+        ));
+
+        let first = db.create_tag("Rust", None).expect("first");
+        assert!(matches!(
+            db.create_tag(" rust ", None),
             Err(DbError::TagAlreadyExists(_))
         ));
 
-        let second = db.create_tag("Notes").expect("second");
+        let second = db.create_tag("Notes", None).expect("second");
         assert!(matches!(
             db.rename_tag(&second.id, "RUST"),
             Err(DbError::TagAlreadyExists(_))
@@ -614,5 +652,29 @@ mod tests {
 
         let renamed = db.rename_tag(&first.id, "rust-lang").expect("rename");
         assert_eq!(renamed.name, "rust-lang");
+    }
+
+    #[test]
+    fn tag_colors_are_validated() {
+        let db = Db::open_in_memory().expect("in-memory db");
+        let colored = db.create_tag("Colored", Some("#22d3ee")).expect("colored");
+        assert_eq!(colored.color.as_deref(), Some("#22d3ee"));
+
+        let recolored = db
+            .set_tag_color(&colored.id, Some("#f472b6"))
+            .expect("recolor");
+        assert_eq!(recolored.color.as_deref(), Some("#f472b6"));
+
+        let cleared = db.set_tag_color(&colored.id, None).expect("clear");
+        assert_eq!(cleared.color, None);
+
+        assert!(matches!(
+            db.set_tag_color(&colored.id, Some("red")),
+            Err(DbError::InvalidTagColor)
+        ));
+        assert!(matches!(
+            db.create_tag("Bad", Some("#12345")),
+            Err(DbError::InvalidTagColor)
+        ));
     }
 }

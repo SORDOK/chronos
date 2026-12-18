@@ -18,8 +18,12 @@ export async function listTags(): Promise<Tag[]> {
   return invoke<Tag[]>("list_tags");
 }
 
-export async function createTag(name: string): Promise<Tag> {
-  return invoke<Tag>("create_tag", { name });
+export async function createTag(name: string, color?: string | null): Promise<Tag> {
+  return invoke<Tag>("create_tag", { name, color: color ?? null });
+}
+
+export async function setTagColor(id: string, color: string | null): Promise<Tag> {
+  return invoke<Tag>("set_tag_color", { id, color });
 }
 
 export async function renameTag(id: string, name: string): Promise<Tag> {

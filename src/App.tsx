@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { MarkdownEditor } from "./components/MarkdownEditor";
 import { renderMarkdown } from "./lib/markdown";
 import { createNote, deleteNote, listNotes, updateNote, type Note } from "./lib/notes";
@@ -10,6 +10,7 @@ import {
   listTags,
   removeTagFromNote,
   renameTag,
+  setTagColor,
   type NoteTag,
   type Tag,
 } from "./lib/tags";
@@ -71,13 +72,44 @@ function groupNoteTags(links: NoteTag[]): Record<string, Tag[]> {
   return map;
 }
 
+const TAG_COLORS = ["#a78bfa", "#22d3ee", "#34d399", "#fbbf24", "#fb7185", "#f472b6"];
+
+function nextTagColor(current: string | null): string | null {
+  if (!current) {
+    return TAG_COLORS[0];
+  }
+
+  const index = TAG_COLORS.indexOf(current.toLowerCase());
+  if (index === -1 || index === TAG_COLORS.length - 1) {
+    return null;
+  }
+
+  return TAG_COLORS[index + 1];
+}
+
+function tagChipStyle(color?: string | null): CSSProperties | undefined {
+  if (!color) {
+    return undefined;
+  }
+
+  return {
+    borderColor: `${color}66`,
+    backgroundColor: `${color}1f`,
+    color,
+  };
+}
+
 async function seedWelcomeTags(noteId: string) {
   try {
     const existing = await listTags();
+    const welcomeTags: Array<[string, string]> = [
+      ["заметки", "#a78bfa"],
+      ["markdown", "#22d3ee"],
+    ];
 
-    for (const name of ["заметки", "markdown"]) {
+    for (const [name, color] of welcomeTags) {
       const tag =
-        existing.find((item) => item.name.toLowerCase() === name) ?? (await createTag(name));
+        existing.find((item) => item.name.toLowerCase() === name) ?? (await createTag(name, color));
       await addTagToNote(noteId, tag.id);
     }
   } catch {
@@ -98,6 +130,7 @@ function App() {
   const [noteTagMap, setNoteTagMap] = useState<Record<string, Tag[]>>({});
   const [tagInput, setTagInput] = useState("");
   const [tagError, setTagError] = useState<string | null>(null);
+  const [activeTagIds, setActiveTagIds] = useState<string[]>([]);
   const saveTimer = useRef<number | null>(null);
 
   useEffect(() => {
@@ -126,6 +159,7 @@ function App() {
           if (!cancelled) {
             setAllTags(tags);
             setNoteTagMap(groupNoteTags(links));
+            setActiveTagIds((prev) => prev.filter((id) => tags.some((tag) => tag.id === id)));
           }
         } catch {
           // В браузерном превью теги недоступны.
@@ -176,11 +210,19 @@ function App() {
   const previewHtml = useMemo(() => renderMarkdown(draft.content), [draft.content]);
 
   const normalizedFilter = filter.trim().toLowerCase();
+  const tagFilteredNotes =
+    activeTagIds.length === 0
+      ? notes
+      : notes.filter((note) => {
+          const noteTagIds = (noteTagMap[note.id] ?? []).map((tag) => tag.id);
+          return activeTagIds.every((id) => noteTagIds.includes(id));
+        });
+
   const visibleNotes = normalizedFilter
-    ? notes.filter((note) =>
+    ? tagFilteredNotes.filter((note) =>
         `${note.title}\n${note.content}`.toLowerCase().includes(normalizedFilter),
       )
-    : notes;
+    : tagFilteredNotes;
 
   const trimmedContent = draft.content.trim();
   const wordCount = trimmedContent ? trimmedContent.split(/\s+/).length : 0;
@@ -253,6 +295,7 @@ function App() {
       const note = await createNote();
       setNotes((prev) => [note, ...prev]);
       setFilter("");
+      setActiveTagIds([]);
       setSelectedId(note.id);
       setDraft({ title: note.title, content: note.content });
       setSaveState("saved");
@@ -299,8 +342,25 @@ function App() {
       const [tags, links] = await Promise.all([listTags(), listAllNoteTags()]);
       setAllTags(tags);
       setNoteTagMap(groupNoteTags(links));
+      setActiveTagIds((prev) => prev.filter((id) => tags.some((tag) => tag.id === id)));
     } catch {
       // В браузерном превью теги недоступны.
+    }
+  }
+
+  function toggleTagFilter(tagId: string) {
+    setActiveTagIds((prev) =>
+      prev.includes(tagId) ? prev.filter((id) => id !== tagId) : [...prev, tagId],
+    );
+  }
+
+  async function cycleTagColor(tag: Tag) {
+    setTagError(null);
+    try {
+      await setTagColor(tag.id, nextTagColor(tag.color));
+      await refreshTags();
+    } catch (error) {
+      setTagError(typeof error === "string" ? error : "Не удалось изменить цвет тега");
     }
   }
 
@@ -359,6 +419,7 @@ function App() {
     setTagError(null);
     try {
       await deleteTag(tag.id);
+      setActiveTagIds((prev) => prev.filter((id) => id !== tag.id));
       await refreshTags();
     } catch {
       setTagError("Не удалось удалить тег");
@@ -419,6 +480,15 @@ function App() {
           aria-label="Фильтр по заметкам"
         />
 
+        {activeTagIds.length > 0 && (
+          <div className="active-filters">
+            <span>Фильтр по тегам: {activeTagIds.length}</span>
+            <button type="button" onClick={() => setActiveTagIds([])}>
+              Сбросить
+            </button>
+          </div>
+        )}
+
         <div className="note-list" aria-label="Список заметок">
           {loading && <p className="list-hint">Загрузка…</p>}
           {!loading && notes.length === 0 && <p className="list-hint">Пока нет заметок</p>}
@@ -437,7 +507,11 @@ function App() {
               {(noteTagMap[note.id] ?? []).length > 0 && (
                 <span className="note-tags">
                   {(noteTagMap[note.id] ?? []).slice(0, 3).map((tag) => (
-                    <span className="tag-chip tag-chip-mini" key={tag.id}>
+                    <span
+                      className="tag-chip tag-chip-mini"
+                      key={tag.id}
+                      style={tagChipStyle(tag.color)}
+                    >
                       {tag.name}
                     </span>
                   ))}
@@ -458,28 +532,55 @@ function App() {
           </div>
           <div className="tag-panel-list">
             {allTags.length === 0 && <span className="list-hint">Пока нет тегов</span>}
-            {allTags.map((tag) => (
-              <span className="tag-chip tag-chip-small" key={tag.id}>
-                {tag.name}
-                <em>{tag.note_count}</em>
-                <button
-                  type="button"
-                  onClick={() => void renameTagGlobally(tag)}
-                  aria-label={`Переименовать тег ${tag.name}`}
-                  title="Переименовать"
+            {allTags.map((tag) => {
+              const isActive = activeTagIds.includes(tag.id);
+              return (
+                <span
+                  className={`tag-chip tag-chip-small ${isActive ? "tag-chip-active" : ""}`}
+                  key={tag.id}
+                  style={tagChipStyle(tag.color)}
                 >
-                  ✎
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void deleteTagGlobally(tag)}
-                  aria-label={`Удалить тег ${tag.name}`}
-                  title="Удалить"
-                >
-                  ×
-                </button>
-              </span>
-            ))}
+                  <button
+                    type="button"
+                    className="tag-filter-button"
+                    onClick={() => toggleTagFilter(tag.id)}
+                    aria-label={`Фильтр по тегу ${tag.name}`}
+                    aria-pressed={isActive}
+                    title="Фильтровать по тегу"
+                  >
+                    {tag.name}
+                    <em>{tag.note_count}</em>
+                  </button>
+                  <button
+                    type="button"
+                    className="tag-color-button"
+                    style={{
+                      backgroundColor: tag.color ?? "transparent",
+                      borderColor: tag.color ?? "#64748b",
+                    }}
+                    onClick={() => void cycleTagColor(tag)}
+                    aria-label={`Сменить цвет тега ${tag.name}`}
+                    title="Сменить цвет"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void renameTagGlobally(tag)}
+                    aria-label={`Переименовать тег ${tag.name}`}
+                    title="Переименовать"
+                  >
+                    ✎
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void deleteTagGlobally(tag)}
+                    aria-label={`Удалить тег ${tag.name}`}
+                    title="Удалить"
+                  >
+                    ×
+                  </button>
+                </span>
+              );
+            })}
           </div>
         </section>
 
@@ -500,7 +601,7 @@ function App() {
 
         <div className="sidebar-foot">
           <span>v0.2.0</span>
-          <span>вечер 6 / 50</span>
+          <span>вечер 7 / 50</span>
         </div>
       </aside>
 
@@ -533,7 +634,7 @@ function App() {
               <div className="tag-chips">
                 {selectedTags.length === 0 && <span className="tag-empty">Без тегов</span>}
                 {selectedTags.map((tag) => (
-                  <span className="tag-chip" key={tag.id}>
+                  <span className="tag-chip" key={tag.id} style={tagChipStyle(tag.color)}>
                     {tag.name}
                     <button
                       type="button"

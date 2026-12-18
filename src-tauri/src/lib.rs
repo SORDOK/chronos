@@ -62,8 +62,23 @@ fn list_tags(db: tauri::State<'_, db::Db>) -> Result<Vec<db::Tag>, String> {
 }
 
 #[tauri::command]
-fn create_tag(db: tauri::State<'_, db::Db>, name: String) -> Result<db::Tag, String> {
-    db.create_tag(&name).map_err(|error| error.to_string())
+fn create_tag(
+    db: tauri::State<'_, db::Db>,
+    name: String,
+    color: Option<String>,
+) -> Result<db::Tag, String> {
+    db.create_tag(&name, color.as_deref())
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn set_tag_color(
+    db: tauri::State<'_, db::Db>,
+    id: String,
+    color: Option<String>,
+) -> Result<db::Tag, String> {
+    db.set_tag_color(&id, color.as_deref())
+        .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -121,6 +136,7 @@ pub fn run() {
             delete_note,
             list_tags,
             create_tag,
+            set_tag_color,
             rename_tag,
             delete_tag,
             list_note_tags,

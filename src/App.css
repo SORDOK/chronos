@@ -141,6 +141,29 @@ textarea {
   box-shadow: 0 0 0 3px rgba(167, 139, 250, 0.08);
 }
 
+.active-filters {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 9px;
+  border: 1px solid rgba(34, 211, 238, 0.2);
+  border-radius: 8px;
+  background: rgba(34, 211, 238, 0.06);
+  color: #a5f3fc;
+  font-size: 11px;
+}
+
+.active-filters button {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: #67e8f9;
+  font-size: 11px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 .note-list {
   display: flex;
   flex-direction: column;
@@ -233,14 +256,52 @@ textarea {
   padding: 0 0 0 2px;
   border: none;
   background: transparent;
-  color: #c4b5fd;
+  color: inherit;
   font-size: 12px;
   line-height: 1;
   cursor: pointer;
+  opacity: 0.72;
 }
 
 .tag-chip button:hover {
   color: #f8fafc;
+  opacity: 1;
+}
+
+.tag-chip button.tag-filter-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  font: inherit;
+  opacity: 1;
+}
+
+.tag-chip button.tag-filter-button em {
+  color: inherit;
+  opacity: 0.7;
+}
+
+.tag-chip button.tag-color-button {
+  width: 10px;
+  height: 10px;
+  flex-shrink: 0;
+  padding: 0;
+  border: 1.5px solid #64748b;
+  border-radius: 50%;
+  background: transparent;
+  font-size: 0;
+  line-height: 0;
+  opacity: 1;
+}
+
+.tag-chip button.tag-color-button:hover {
+  transform: scale(1.15);
+}
+
+.tag-chip-active {
+  outline: 1px solid rgba(248, 250, 252, 0.4);
+  outline-offset: 1px;
 }
 
 .tag-chip-small {
